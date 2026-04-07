@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>HW III — Office Supply Sales Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #0b1324;
+      --surface: #111c33;
+      --surface-2: #172640;
+      --surface-3: #1c2f4f;
+      --border: #2a4065;
+      --border-soft: #304b75;
+      --text: #e7efff;
+      --muted: #9cb0d3;
+      --accent: #60a5fa;
+      --accent-2: #22d3ee;
+      --accent-3: #34d399;
+      --danger: #fb7185;
+      --shadow: 0 8px 28px rgba(4, 10, 24, 0.34);
+      --shadow-soft: 0 6px 20px rgba(5, 12, 28, 0.26);
+      --header-font: "Manrope", "Inter", sans-serif;
+      --body-font: "Inter", sans-serif;
+      --mono-font: "JetBrains Mono", monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--body-font);
+      background:
+        radial-gradient(1200px 640px at 8% -18%, rgba(96,165,250,0.16), transparent 62%),
+        radial-gradient(1100px 700px at 92% -24%, rgba(34,211,238,0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 72px;
+      line-height: 1.45;
+    }
+    header {
+      margin: 22px 34px 0;
+      padding: 26px 30px 22px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: linear-gradient(140deg, rgba(25,44,76,0.92), rgba(15,28,51,0.94));
+      box-shadow: var(--shadow);
+      position: relative; overflow: hidden;
+    }
+    header::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(110deg, rgba(96,165,250,0.11), transparent 38%, rgba(34,211,238,0.09));
+    }
+    .badge {
+      position: relative; display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(96,165,250,0.16); border: 1px solid rgba(96,165,250,0.38);
+      color: #d8e7ff; font-size: 11px; font-weight: 700; padding: 4px 11px;
+      border-radius: 999px; letter-spacing: 0.07em; text-transform: uppercase;
+      margin-bottom: 10px; z-index: 1;
+    }
+    header h1 {
+      position: relative; font-family: var(--header-font);
+      font-size: clamp(1.55rem, 2.4vw, 2.15rem); font-weight: 800;
+      letter-spacing: -0.03em; z-index: 1;
+    }
+    header p { position: relative; color: #b4c6e4; font-size: 0.92rem; margin-top: 6px; z-index: 1; }
+    .kpi-row {
+      margin: 14px 34px 0;
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
+    }
+    .kpi-card {
+      position: relative; border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 15px;
+      background: linear-gradient(170deg, rgba(23,40,67,0.94), rgba(16,29,50,0.94));
+      box-shadow: var(--shadow-soft);
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+      background: linear-gradient(90deg, rgba(96,165,250,0.65), rgba(34,211,238,0.5));
+      opacity: 0.72;
+    }
+    .kpi-card:hover { transform: translateY(-2px) scale(1.012); border-color: var(--border-soft); }
+    .kpi-label-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .kpi-icon {
+      width: 20px; height: 20px; display: inline-grid; place-items: center;
+      border-radius: 6px; background: rgba(96,165,250,0.17);
+      border: 1px solid rgba(96,165,250,0.34); color: #cbe0ff;
+      font-size: 11px; font-weight: 700; font-family: var(--mono-font); flex-shrink: 0;
+    }
+    .kpi-card .label { font-size: 11px; font-weight: 600; color: #9eb1d2; letter-spacing: 0.04em; text-transform: uppercase; }
+    .kpi-card .value {
+      font-family: var(--header-font); font-size: clamp(1.26rem, 2vw, 1.62rem);
+      font-weight: 800; letter-spacing: -0.03em; line-height: 1.15;
+      background: linear-gradient(90deg, #dbeaff 0%, #8ac5ff 45%, #64dff3 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      transition: filter 0.2s ease, transform 0.2s ease; transform-origin: left center;
+    }
+    .kpi-card .sub { margin-top: 4px; font-size: 11px; color: var(--muted); }
+    .kpi-card.active { border-color: rgba(52,211,153,0.42); }
+    .kpi-card.active .value {
+      background: linear-gradient(90deg, #e6fff6 0%, #7df5cb 44%, #35d5ff 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .kpi-card.flash .value { filter: brightness(1.22); transform: scale(1.03); }
+
+    .filter-bar {
+      margin: 12px 34px 0; border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 16px;
+      background: linear-gradient(160deg, rgba(20,36,61,0.95), rgba(15,28,48,0.95));
+      display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+      box-shadow: var(--shadow-soft);
+    }
+    .control-group { display: flex; flex-direction: column; gap: 6px; min-width: 154px; }
+    .filter-bar label { font-size: 11px; color: #a9bbd9; letter-spacing: 0.05em; text-transform: uppercase; font-weight: 600; }
+    .filter-bar select {
+      min-height: 40px; background: var(--surface-3); border: 1px solid var(--border-soft);
+      color: var(--text); font-family: var(--body-font); font-size: 13px;
+      padding: 8px 12px; border-radius: 10px; outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .filter-bar select:hover, .filter-bar select:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96,165,250,0.18); background: #21355a;
+    }
+    .filter-sep { width: 1px; height: 40px; background: linear-gradient(180deg, transparent, var(--border-soft), transparent); margin: 0 2px; }
+    .item-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 250px; flex: 1; }
+    .item-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .item-btn {
+      min-height: 36px; background: #1a2c4b; border: 1px solid var(--border-soft);
+      color: #c6d7f4; font-family: var(--body-font); font-size: 12px; font-weight: 600;
+      padding: 7px 12px; border-radius: 9px; cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+    }
+    .item-btn:hover { transform: translateY(-1px); border-color: var(--accent); background: #223a61; color: #e8f2ff; }
+    .item-btn.active { color: #031327; background: linear-gradient(90deg, #79b6ff, #73dcf7); border-color: rgba(154,213,255,0.94); }
+    .filter-active { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; min-height: 40px; }
+    #active-filter-text { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; min-height: 30px; transition: filter 0.2s ease; }
+    #active-filter-text.flash { filter: brightness(1.15); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.42);
+      color: #b3f4ff; padding: 5px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+    }
+    .reset-btn {
+      min-height: 40px; background: linear-gradient(160deg, #ff7f92, #fb7185);
+      border: 1px solid #ffa5b2; color: #2d0711; font-family: var(--body-font);
+      font-size: 12px; font-weight: 700; padding: 8px 13px; border-radius: 10px;
+      cursor: pointer; transition: transform 0.16s ease, filter 0.16s ease;
+    }
+    .reset-btn:hover { transform: translateY(-1px); filter: brightness(1.07); }
+
+    .chart-toggle-btn {
+      min-height: 32px; background: rgba(22,38,65,0.9);
+      border: 1px solid var(--border-soft);
+      color: #a9bdd8; font-family: var(--body-font); font-size: 11px; font-weight: 600;
+      padding: 5px 13px; border-radius: 20px; cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .chart-toggle-btn:hover { border-color: var(--accent); color: #d8eaff; background: #1e3055; }
+    .chart-toggle-btn.active {
+      background: rgba(79,152,163,0.28); border-color: #4ecdc4;
+      color: #b5f4ff;
+    }
+
+    .legend-dot-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: transparent; border: 1px solid rgba(255,255,255,0.1);
+      color: #c8d8f0; font-family: var(--body-font); font-size: 11px; font-weight: 600;
+      padding: 4px 10px; border-radius: 999px; cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .legend-dot-btn .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .legend-dot-btn:hover { border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.05); }
+    .legend-dot-btn.faded { opacity: 0.35; }
+
+    .insight-box {
+      margin-top: 14px; padding: 12px 16px; border-radius: 10px;
+      background: rgba(12,28,52,0.7); border-left: 3px solid #4ecdc4;
+      font-size: 12px; color: #b0c8e8; line-height: 1.6;
+    }
+    .insight-box strong { color: #4ecdc4; }
+
+    .page { padding: 24px 34px 0; display: flex; flex-direction: column; gap: 28px; }
+    .section {
+      position: relative; border: 1px solid var(--border); border-radius: 14px;
+      background: linear-gradient(170deg, rgba(18,32,55,0.96), rgba(13,25,45,0.96));
+      box-shadow: var(--shadow-soft); padding: 20px; overflow: hidden;
+    }
+    .section::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+      background: linear-gradient(90deg, rgba(96,165,250,0.42), rgba(34,211,238,0.28), transparent 80%);
+    }
+    .section-header {
+      display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px 14px;
+      margin-bottom: 14px; padding-bottom: 13px; border-bottom: 1px solid rgba(53,77,115,0.62);
+    }
+    .section-num {
+      display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
+      border-radius: 999px; background: rgba(96,165,250,0.16); border: 1px solid rgba(96,165,250,0.36);
+      color: #c8ddff; font-size: 10px; font-family: var(--mono-font); font-weight: 600;
+      letter-spacing: 0.07em; text-transform: uppercase;
+    }
+    .section-title { font-family: var(--header-font); font-size: clamp(1.03rem, 1.8vw, 1.26rem); font-weight: 700; letter-spacing: -0.01em; color: #edf3ff; }
+    .section-desc { margin-left: auto; color: #9aafcf; font-size: 0.84rem; font-weight: 500; }
+    .chart-row { display: grid; gap: 14px; }
+    .chart-row.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .chart-box {
+      border: 1px solid var(--border); border-radius: 12px;
+      background: linear-gradient(175deg, rgba(26,42,70,0.92), rgba(18,31,53,0.92));
+      padding: 15px 15px 13px; min-height: 285px; overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .chart-box:hover { transform: translateY(-1px); border-color: #3d5f92; }
+    .chart-box h3 { font-family: var(--header-font); font-size: 0.9rem; font-weight: 700; color: #d8e5fb; margin-bottom: 3px; }
+    .chart-box .chart-hint { font-size: 0.77rem; color: #90a5c8; margin-bottom: 10px; line-height: 1.35; }
+    .chart-box-full {
+      border: 1px solid var(--border); border-radius: 12px;
+      background: linear-gradient(175deg, rgba(26,42,70,0.92), rgba(18,31,53,0.92));
+      padding: 15px 15px 13px; min-height: 285px; overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease; width: 100%;
+    }
+    .chart-box-full:hover { transform: translateY(-1px); border-color: #3d5f92; }
+    .chart-box-full h3 { font-family: var(--header-font); font-size: 0.9rem; font-weight: 700; color: #d8e5fb; margin-bottom: 3px; }
+    .chart-box-full .chart-hint { font-size: 0.77rem; color: #90a5c8; margin-bottom: 10px; line-height: 1.35; }
+
+    [id^="chart-"] { position: relative; min-height: 120px; opacity: 0.92; transform: translateY(2px); transition: opacity 0.25s ease, transform 0.25s ease; width: 100%; }
+    [id^="chart-"].viz-ready { opacity: 1; transform: translateY(0); }
+    .vega-embed { width: 100% !important; }
+    .vega-embed > div { width: 100% !important; }
+    .vega-embed canvas { max-width: 100% !important; }
+
+    .multiview-section {
+      margin: 36px 34px 0; border: 1px solid var(--border-soft);
+      border-top: 3px solid var(--accent-2); border-radius: 16px;
+      background: linear-gradient(165deg, rgba(19,35,60,0.96), rgba(12,24,43,0.96));
+      padding: 24px; box-shadow: var(--shadow);
+    }
+    .mv-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .mv-header h2 { font-family: var(--header-font); font-size: clamp(1.15rem, 2.1vw, 1.55rem); font-weight: 800; letter-spacing: -0.02em; }
+    .mv-badge {
+      background: rgba(34,211,238,0.18); border: 1px solid rgba(34,211,238,0.46);
+      color: #b5f4ff; font-size: 10px; font-weight: 700; padding: 4px 10px;
+      border-radius: 999px; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .mv-desc { color: #9cb1d3; font-size: 0.9rem; line-height: 1.6; margin-bottom: 12px; }
+    .mv-container {
+      margin-top: 14px; border: 1px solid rgba(60,91,136,0.8); border-radius: 12px;
+      background: linear-gradient(180deg, rgba(13,24,43,0.88), rgba(10,18,34,0.9));
+      padding: 14px; overflow: auto; min-height: 360px;
+    }
+
+    .vega-embed, .vega-embed > div { max-width: 100%; }
+    .vega-embed details, .vega-embed .vega-actions { display: none !important; }
+    .vega-tooltip {
+      background: #172640 !important; border: 1px solid #38598a !important;
+      color: #e9f1ff !important; font-family: var(--mono-font) !important;
+      font-size: 11px !important; border-radius: 8px !important;
+      padding: 8px 11px !important; box-shadow: 0 10px 24px rgba(3,9,20,0.45) !important;
+    }
+    .vega-tooltip td.key { color: #9db3d8 !important; }
+    .vega-tooltip td.value { color: #99d7ff !important; }
+
+    .ctrl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .legend-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+
+    @media (max-width: 1024px) {
+      header, .kpi-row, .filter-bar, .page, .multiview-section { margin-left: 20px; margin-right: 20px; }
+      .page { padding-left: 0; padding-right: 0; }
+      .chart-row.cols-2 { grid-template-columns: 1fr; }
+      .filter-active { margin-left: 0; width: 100%; justify-content: space-between; }
+    }
+    @media (max-width: 760px) {
+      .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .filter-bar { padding: 12px; gap: 10px; }
+      .control-group { min-width: calc(50% - 6px); }
+      .filter-sep { display: none; }
+      .item-wrap { min-width: 100%; }
+      .section { padding: 14px; }
+      .chart-box, .chart-box-full { padding: 12px; min-height: 260px; }
+      .multiview-section { padding: 14px; margin-top: 24px; }
+    }
+    @media (max-width: 520px) {
+      .kpi-row { grid-template-columns: 1fr; }
+      .control-group { min-width: 100%; }
+      .reset-btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="badge">Assignment 3 · Vega-Lite v5</div>
+  <h1>Office Supply Sales Dashboard</h1>
+  <p id="hdr-meta">Loading HW_III.csv…</p>
+</header>
+
+<div class="kpi-row">
+  <div class="kpi-card">
+    <div class="kpi-label-row"><span class="kpi-icon">$</span><div class="label">Total Revenue</div></div>
+    <div class="value" id="kpi-rev">—</div><div class="sub">filtered orders</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label-row"><span class="kpi-icon">#</span><div class="label">Transactions</div></div>
+    <div class="value" id="kpi-txn">—</div><div class="sub">orders placed</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label-row"><span class="kpi-icon">U</span><div class="label">Units Sold</div></div>
+    <div class="value" id="kpi-units">—</div><div class="sub">items shipped</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label-row"><span class="kpi-icon">A</span><div class="label">Avg Order Value</div></div>
+    <div class="value" id="kpi-avg">—</div><div class="sub">per transaction</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label-row"><span class="kpi-icon">R</span><div class="label">Active Reps</div></div>
+    <div class="value" id="kpi-reps">—</div><div class="sub">unique sellers</div>
+  </div>
+</div>
+
+<div class="filter-bar">
+  <div class="control-group">
+    <label for="f-region">Region</label>
+    <select id="f-region">
+      <option value="All">All Regions</option>
+      <option value="East">East</option>
+      <option value="Central">Central</option>
+      <option value="West">West</option>
+    </select>
+  </div>
+  <div class="control-group">
+    <label for="f-rep">Representative</label>
+    <select id="f-rep"><option value="All">All Reps</option></select>
+  </div>
+  <div class="filter-sep"></div>
+  <div class="item-wrap">
+    <label>Product</label>
+    <div class="item-btns" id="item-btns"></div>
+  </div>
+  <div class="filter-active">
+    <span id="active-filter-text"></span>
+    <button class="reset-btn" onclick="resetFilters()" type="button">Reset All Filters</button>
+  </div>
+</div>
+
+<div class="page">
+
+  <div class="chart-row cols-2">
+    <div class="section" id="part2">
+      <div class="section-header">
+        <span class="section-num">Part 02</span>
+        <span class="section-title">Donut Chart — Revenue by Sales Representative</span>
+      </div>
+      <div class="chart-box">
+        <h3>Revenue by Representative</h3>
+        <div class="chart-hint">Hover for tooltip.</div>
+        <div id="chart-donut"></div>
+      </div>
+    </div>
+
+    <div class="section" id="part3">
+      <div class="section-header">
+        <span class="section-num">Part 03</span>
+        <span class="section-title">Streamgraph — Revenue Over Time by Product</span>
+      </div>
+      <div class="chart-box">
+        <h3>Revenue Streams Over Time</h3>
+        <div class="chart-hint">Each band = one product's revenue contribution per month, stacked and centered.</div>
+        <div id="chart-stream"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="part4">
+    <div class="section-header">
+      <span class="section-num">Part 04</span>
+      <span class="section-title">Trellis Histogram — Units Distribution by Product</span>
+      <span class="section-desc">Dashed line = mean units</span>
+    </div>
+    <div class="chart-box">
+      <h3>Unit Distribution per Product</h3>
+      <div class="chart-hint">Each panel shows order-size frequency for one product with a mean indicator line.</div>
+      <div id="chart-hist"></div>
+    </div>
+  </div>
+
+  <div class="section" id="part5">
+    <div class="section-header">
+      <span class="section-num">Part 05</span>
+      <span class="section-title">① Revenue Bubble Map — Unit Cost × Total · Sized by Units</span>
+      <span class="section-desc">Each bubble = one order</span>
+    </div>
+    <div class="chart-box-full">
+      <div class="ctrl-row">
+        <div id="bubble-axis-btns"></div>
+      </div>
+      <div class="chart-hint">Hover for details. Toggle axes to reveal different trade-offs. Click legend to filter by product.</div>
+      <div id="chart-bubble"></div>
+      <div class="legend-row" id="bubble-legend"></div>
+      <div class="insight-box">
+        <strong>Insight:</strong> Desks have the highest unit cost ($125–$275) but tiny volume. High-value Binder orders ($1,619 and $1,879) far outperform Pencils despite similar unit counts — showing pricing strategy matters more than quantity.
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="part6">
+    <div class="section-header">
+      <span class="section-num">Part 06</span>
+      <span class="section-title">② Order Timeline — Brush to filter · Bar updates live</span>
+      <span class="section-desc">Temporal selection + linked summary</span>
+    </div>
+    <div class="chart-box-full">
+      <div class="chart-hint">Brush a date range in the top view to filter the linked revenue-by-item bar chart below.</div>
+      <div id="chart-timeline" style="width:100%;min-height:520px;"></div>
+      <div class="insight-box">
+        <strong>Insight:</strong> The largest spikes come from Binder and Pen Set orders, while Pencil orders appear often but stay low-value. Brushing a short period reveals how a few large transactions dominate category totals.
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="part7">
+    <div class="section-header">
+      <span class="section-num">Part 07</span>
+      <span class="section-title">③ Revenue Heatmap — Region × Item · click to filter trend</span>
+      <span class="section-desc">Cell selection + linked monthly lines</span>
+    </div>
+    <div class="chart-box-full">
+      <div class="chart-hint">Click a heatmap cell to focus the monthly trend chart on that item. Double-click to reset and show all items again.</div>
+      <div id="chart-heatmap" style="width:100%;min-height:420px;"></div>
+      <div class="insight-box">
+        <strong>Insight:</strong> Central dominates Binder revenue, while East is strong in Pen Set. Clicking a cell reveals whether that revenue came from one spike or a steadier month-to-month pattern.
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="part8">
+    <div class="section-header">
+      <span class="section-num">Part 08</span>
+      <span class="section-title">④ Dynamic Rep Performance Ranking — Sorted Bar Chart</span>
+      <span class="section-desc">Switch metrics · Filter by region</span>
+    </div>
+    <div class="chart-box-full">
+      <div id="rep-bar-btns"></div>
+      <div class="chart-hint">Switch metrics to re-sort. Filter by region. Reveals each rep's strength across different KPIs.</div>
+      <div id="chart-rep-bar"></div>
+      <div class="insight-box">
+        <strong>Insight:</strong> By <em>Total Revenue</em>, Kivell and Parent lead. Switch to <em>Order Count</em> and Jones rises — revealing he trades volume for lower per-order value. Filter by <em>West</em> to see Sorvino's dominance in that region.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="multiview-section" id="part-final">
+  <div class="mv-header">
+    <h2>Final — Complete Linked Multiview (7 Charts)</h2>
+    <span class="mv-badge">Vega-Lite vconcat · Shared Selections</span>
+  </div>
+  
+  <div class="mv-container">
+    <div id="chart-multiview"></div>
+  </div>
+</div>
+
+<script src="dashboard.js"></script>
+</body>
+</html>
