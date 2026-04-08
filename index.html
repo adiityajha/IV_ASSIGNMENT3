@@ -252,6 +252,27 @@
       background: linear-gradient(180deg, rgba(13,24,43,0.88), rgba(10,18,34,0.9));
       padding: 14px; overflow: auto; min-height: 360px;
     }
+    /* New grid multiview */
+    .mv-row { display: grid; gap: 14px; margin-top: 14px; }
+    .mv-row-2 { grid-template-columns: var(--left-w, 260px) 1fr; }
+    .mv-row-equal { grid-template-columns: 1fr 1fr; }
+    .mv-card {
+      border: 1px solid var(--border); border-radius: 12px;
+      background: linear-gradient(175deg, rgba(22,38,65,0.95), rgba(15,28,50,0.95));
+      padding: 16px; box-shadow: var(--shadow-soft); position: relative; overflow: hidden;
+    }
+    .mv-card::before {
+      content:""; position:absolute; left:0; right:0; top:0; height:2px;
+      background: linear-gradient(90deg, rgba(34,211,238,0.5), rgba(96,165,250,0.35), transparent 75%);
+    }
+    .mv-card-full { margin-top: 14px; }
+    .mv-card-title {
+      font-family: var(--header-font); font-weight: 700; color: #9cb0d3;
+      text-transform: uppercase; font-size: 10px; letter-spacing: 0.06em; margin-bottom: 10px;
+    }
+    @media (max-width: 900px) {
+      .mv-row-2, .mv-row-equal { grid-template-columns: 1fr; }
+    }
 
     .vega-embed, .vega-embed > div { max-width: 100%; }
     .vega-embed details, .vega-embed .vega-actions { display: none !important; }
@@ -368,8 +389,8 @@
       </div>
       <div class="chart-box">
         <h3>Revenue Streams Over Time</h3>
-        <div class="chart-hint">Each band = one product's revenue contribution per month, stacked and centered.</div>
-        <div id="chart-stream"></div>
+        <div class="chart-hint">Each band = one product's revenue contribution per month.</div>
+        <div id="chart-stream" style="width: 100%; min-height: 260px;"></div>
       </div>
     </div>
   </div>
@@ -389,7 +410,7 @@
 
   <div class="section" id="part5">
     <div class="section-header">
-      <span class="section-num">Part 05</span>
+      <span class="section-num">Part 5a</span>
       <span class="section-title">① Revenue Bubble Map — Unit Cost × Total · Sized by Units</span>
       <span class="section-desc">Each bubble = one order</span>
     </div>
@@ -408,7 +429,7 @@
 
   <div class="section" id="part6">
     <div class="section-header">
-      <span class="section-num">Part 06</span>
+      <span class="section-num">Part 5b</span>
       <span class="section-title">② Order Timeline — Brush to filter · Bar updates live</span>
       <span class="section-desc">Temporal selection + linked summary</span>
     </div>
@@ -423,7 +444,7 @@
 
   <div class="section" id="part7">
     <div class="section-header">
-      <span class="section-num">Part 07</span>
+      <span class="section-num">Part 5c</span>
       <span class="section-title">③ Revenue Heatmap — Region × Item · click to filter trend</span>
       <span class="section-desc">Cell selection + linked monthly lines</span>
     </div>
@@ -438,7 +459,7 @@
 
   <div class="section" id="part8">
     <div class="section-header">
-      <span class="section-num">Part 08</span>
+      <span class="section-num">Part 5d</span>
       <span class="section-title">④ Dynamic Rep Performance Ranking — Sorted Bar Chart</span>
       <span class="section-desc">Switch metrics · Filter by region</span>
     </div>
@@ -456,12 +477,46 @@
 
 <div class="multiview-section" id="part-final">
   <div class="mv-header">
-    <h2>Final — Complete Linked Multiview (7 Charts)</h2>
-    <span class="mv-badge">Vega-Lite vconcat · Shared Selections</span>
+    <h2>Final — Complete Linked Multiview Dashboard (7 Charts)</h2>
+    <span class="mv-badge">Vega-Lite · Shared Selections</span>
   </div>
   
-  <div class="mv-container">
-    <div id="chart-multiview"></div>
+
+  <div class="mv-row mv-row-2" style="--left-w:260px">
+    <div class="mv-card" id="mv-donut-wrap">
+      <div class="mv-card-title">Revenue by Rep</div>
+      <div id="mv-donut"></div>
+    </div>
+    <div class="mv-card mv-card-grow" id="mv-stream-wrap">
+      <div class="mv-card-title">Revenue Streams Over Time</div>
+      <div id="mv-stream" style="width: 100%; min-height: 240px;"></div>
+    </div>
+  </div>
+
+  <div class="mv-card mv-card-full" id="mv-hist-wrap">
+    <div class="mv-card-title">Unit Distribution per Product</div>
+    <div id="mv-hist"></div>
+  </div>
+
+  <div class="mv-row mv-row-equal">
+    <div class="mv-card" id="mv-bubble-wrap">
+      <div class="mv-card-title">① Bubble Map — Unit Cost × Total</div>
+      <div id="mv-bubble"></div>
+    </div>
+    <div class="mv-card" id="mv-repbar-wrap">
+      <div class="mv-card-title">④ Rep Performance Ranking</div>
+      <div id="mv-repbar"></div>
+    </div>
+  </div>
+
+  <div class="mv-card mv-card-full" id="mv-timeline-wrap">
+    <div class="mv-card-title">② Order Timeline — Brush to filter</div>
+    <div id="mv-timeline"></div>
+  </div>
+
+  <div class="mv-card mv-card-full" id="mv-heatmap-wrap">
+    <div class="mv-card-title">③ Revenue Heatmap — Region × Item · click to filter trend</div>
+    <div id="mv-heatmap"></div>
   </div>
 </div>
 
