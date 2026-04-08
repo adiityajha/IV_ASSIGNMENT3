@@ -208,7 +208,7 @@ function embed(divId, spec, extra={}) {
 }
 
 // ══════════════════════════════════════════════════════════
-// § 4  GROUP A — MANDATORY CHARTS (UNCHANGED)
+// § 4  GROUP A — MANDATORY CHARTS
 // ══════════════════════════════════════════════════════════
 function createDonutChart(rows) {
   const values = aggBy(rows, ['Rep']);
@@ -223,22 +223,27 @@ function createDonutChart(rows) {
     }
   });
 }
+
 function createStreamgraph(rows) {
-  const w = innerW('part3', 400);
-  const {months, values} = buildMonthItemData(rows);
+  const mappedRows = rows.map(r => ({...r, Month: r.OrderDate.slice(0,7)}));
+  const m = [...new Set(mappedRows.map(r => r.Month))].sort();
+
   embed('chart-stream', {
-    $schema:SCHEMA, width:Math.max(300, w-20), height:260,
-    data:{values},
-    mark:{type:'area', interpolate:'monotone'},
-    encoding:{
-      x:{field:'month', type:'ordinal', sort:months, title:null,
-         axis:{labelAngle:-40, labelFontSize:9, labelExpr:"slice(datum.value,0,4)==='2021' ? substring(datum.value,5)+\"'21\" : substring(datum.value,5)+\"'22\""}},
-      y:{field:'Total', type:'quantitative', stack:'center', axis:{title:'Revenue ($)', format:'$.0f', labelFontSize:9}},
-      color:{field:'Item', type:'nominal', scale:{domain:ITEMS, range:ITEM_COLORS}, legend:{...LEG, orient:'right', title:'Product', symbolSize:80}},
-      tooltip:[{field:'Item',type:'nominal',title:'Product'},{field:'month',type:'ordinal',title:'Month'},{field:'Total',type:'quantitative',title:'Revenue ($)',format:'$,.2f'}]
+    $schema: SCHEMA, width: 'container', height: 260,
+    data: { values: mappedRows },
+    transform: [{ aggregate: [{ op: "sum", field: "Total", as: "rev" }], groupby: ["Month", "Item"] }],
+    params: [{ name: "hov_s", select: { type: "point", fields: ["Item"], on: "mouseover", clear: "mouseout" } }],
+    mark: { type: "area", interpolate: "monotone", fillOpacity: 0.88 },
+    encoding: {
+      x: { field: "Month", type: "ordinal", sort: m, axis: { title: null, labelAngle: -42, labelFontSize: 9 } },
+      y: { field: "rev", type: "quantitative", stack: "center", axis: { title: "Revenue ($)" } },
+      color: { field: "Item", type: "nominal", scale: { domain: ITEMS, range: ITEM_COLORS }, legend: { ...LEG, title: "Product (hover)", orient: "right" } },
+      opacity: { condition: { param: "hov_s", value: 1 }, value: 0.1 },
+      tooltip: [{ field: "Item", title: "Product" }, { field: "Month", title: "Month" }, { field: "rev", format: "$,.2f", title: "Revenue" }]
     }
   });
 }
+
 function createHistogram(rows) {
   if (!rows.length) { const el=document.getElementById('chart-hist'); if(el) el.innerHTML='<p style="color:var(--muted);padding:20px;font-size:12px;">No data.</p>'; return; }
   embed('chart-hist', {
@@ -258,18 +263,17 @@ function createHistogram(rows) {
 }
 
 // ══════════════════════════════════════════════════════════
-// § 5  GROUP B — 4 NEW INTERACTIVE CHARTS
+// § 5  GROUP B — INTERACTIVE CHARTS
 // ══════════════════════════════════════════════════════════
 
 // ── Chart 4: Revenue Bubble Map ──
-let bubbleAxisMode = 'cost'; // 'cost' or 'units'
+let bubbleAxisMode = 'cost'; 
 let bubbleLegendFilter = null;
 
 function createBubbleMap(rows) {
   const el = document.getElementById('chart-bubble'); if (!el) return;
   if (!rows.length) { el.innerHTML='<p style="color:var(--muted);padding:20px;font-size:12px;">No data.</p>'; return; }
   
-  // Render axis toggle buttons
   const btnWrap = document.getElementById('bubble-axis-btns');
   if (btnWrap && !btnWrap.dataset.init) {
     btnWrap.dataset.init = '1';
@@ -278,7 +282,6 @@ function createBubbleMap(rows) {
       <button class="chart-toggle-btn" id="bubble-btn-units" onclick="setBubbleAxis('units')">Units vs Revenue</button>`;
   }
   
-  // Render legend filter buttons
   const legWrap = document.getElementById('bubble-legend');
   if (legWrap) {
     legWrap.innerHTML = ITEMS.map((item,i) => `
@@ -324,7 +327,7 @@ window.toggleBubbleLegend = function(item) {
   createBubbleMap(getFiltered());
 };
 
-// ── Chart 5: Order Timeline (scatter + linked bar + slider) ──
+// ── Chart 5: Order Timeline ──
 function createOrderTimeline(rows) {
   const el = document.getElementById('chart-timeline'); if (!el) return;
   if (!rows.length) { el.innerHTML='<p style="color:var(--muted);padding:20px;font-size:12px;">No data.</p>'; return; }
@@ -456,383 +459,8 @@ function createRevenueHeatmap(rows) {
   embed('chart-heatmap', spec).catch(e => console.error('[heatmap]', e));
 }
 
-// ── (removed) Chart 5: Force-Directed Network ──
-function createForceNetwork(rows) {
-  const el = document.getElementById('chart-network'); if (!el) return;
-  if (!rows.length) { el.innerHTML='<p style="color:var(--muted);padding:20px;font-size:12px;">No data.</p>'; return; }
-
-  const btnWrap = document.getElementById('network-size-btns');
-  if (btnWrap && !btnWrap.dataset.init) {
-    btnWrap.dataset.init = '1';
-    btnWrap.innerHTML = `
-      <button class="chart-toggle-btn active" id="net-btn-revenue" onclick="setNetworkSize('revenue')">Size: Revenue</button>
-      <button class="chart-toggle-btn" id="net-btn-units" onclick="setNetworkSize('units')">Size: Units</button>
-      <button class="chart-toggle-btn" onclick="resetNetwork()">↺ Reset</button>`;
-  }
-
-  // Build nodes and links
-  const regions = [...new Set(rows.map(d=>d.Region))];
-  const reps    = [...new Set(rows.map(d=>d.Rep))];
-  const items   = [...new Set(rows.map(d=>d.Item))];
-
-  const nodeMap = {};
-  const nodes = [];
-  const links = [];
-
-  const addNode = (id, type, label) => {
-    if (!nodeMap[id]) {
-      nodeMap[id] = nodes.length;
-      nodes.push({id, type, label, total:0, units:0});
-    }
-  };
-
-  regions.forEach(r => addNode('R_'+r, 'Region', r));
-  reps.forEach(r    => addNode('E_'+r, 'Rep', r));
-  items.forEach(i   => addNode('I_'+i, 'Item', i));
-
-  rows.forEach(d => {
-    const rId='R_'+d.Region, eId='E_'+d.Rep, iId='I_'+d.Item;
-    nodes[nodeMap[rId]].total += d.Total; nodes[nodeMap[rId]].units += d.Units;
-    nodes[nodeMap[eId]].total += d.Total; nodes[nodeMap[eId]].units += d.Units;
-    nodes[nodeMap[iId]].total += d.Total; nodes[nodeMap[iId]].units += d.Units;
-    links.push({source:nodeMap[rId], target:nodeMap[eId], value:d.Total});
-    links.push({source:nodeMap[eId], target:nodeMap[iId], value:d.Total});
-  });
-
-  // Deduplicate links by summing
-  const linkMap = {};
-  links.forEach(l => {
-    const k = `${l.source}-${l.target}`;
-    if (!linkMap[k]) linkMap[k] = {source:l.source, target:l.target, value:0};
-    linkMap[k].value += l.value;
-  });
-  const dedupLinks = Object.values(linkMap);
-
-  // Render using D3-like simulation via canvas
-  el.innerHTML = '';
-  const W = Math.min(el.clientWidth || 680, 820);
-  const H = 380;
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
-  canvas.style.width = '100%'; canvas.style.borderRadius = '8px';
-  el.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
-
-  const TYPE_COLORS = {Region:'#4ecdc4', Rep:'#f6a623', Item:'#a78bfa'};
-
-  // Initialize positions
-  const cx = W/2, cy = H/2;
-  nodes.forEach((n,i) => {
-    const angle = (i / nodes.length) * 2 * Math.PI;
-    const r = 120 + Math.random()*40;
-    n.x = cx + r*Math.cos(angle);
-    n.y = cy + r*Math.sin(angle);
-    n.vx = 0; n.vy = 0;
-  });
-
-  const sizeKey = networkSizeMode === 'revenue' ? 'total' : 'units';
-  const maxVal = Math.max(...nodes.map(n=>n[sizeKey]));
-  function nodeRadius(n) {
-    return 10 + (n[sizeKey]/maxVal)*28;
-  }
-  const maxLink = Math.max(...dedupLinks.map(l=>l.value));
-  function linkWidth(l) { return 0.8 + (l.value/maxLink)*5; }
-
-  let selectedNode = null;
-  let animId = null;
-  let tick = 0;
-
-  function simulate() {
-    const alpha = Math.max(0.02, 0.5 * Math.exp(-tick * 0.012));
-    tick++;
-
-    // Forces
-    nodes.forEach(n => { n.vx *= 0.85; n.vy *= 0.85; });
-
-    // Repulsion
-    for (let i=0;i<nodes.length;i++) for (let j=i+1;j<nodes.length;j++) {
-      const dx=nodes[j].x-nodes[i].x, dy=nodes[j].y-nodes[i].y;
-      const dist=Math.sqrt(dx*dx+dy*dy)||1;
-      const minD=(nodeRadius(nodes[i])+nodeRadius(nodes[j]))*2.2;
-      if (dist < minD) {
-        const f=(minD-dist)/(dist)*0.25*alpha;
-        nodes[i].vx-=dx*f; nodes[i].vy-=dy*f;
-        nodes[j].vx+=dx*f; nodes[j].vy+=dy*f;
-      }
-    }
-
-    // Attraction along links
-    dedupLinks.forEach(l => {
-      const s=nodes[l.source], t=nodes[l.target];
-      const dx=t.x-s.x, dy=t.y-s.y;
-      const dist=Math.sqrt(dx*dx+dy*dy)||1;
-      const target=80;
-      const f=(dist-target)/dist*0.08*alpha;
-      s.vx+=dx*f; s.vy+=dy*f;
-      t.vx-=dx*f; t.vy-=dy*f;
-    });
-
-    // Center gravity
-    nodes.forEach(n => {
-      n.vx += (cx-n.x)*0.01*alpha;
-      n.vy += (cy-n.y)*0.01*alpha;
-    });
-
-    nodes.forEach(n => {
-      n.x += n.vx; n.y += n.vy;
-      n.x = Math.max(nodeRadius(n)+4, Math.min(W-nodeRadius(n)-4, n.x));
-      n.y = Math.max(nodeRadius(n)+4, Math.min(H-nodeRadius(n)-4, n.y));
-    });
-  }
-
-  function draw() {
-    ctx.clearRect(0,0,W,H);
-    // Links
-    dedupLinks.forEach(l => {
-      const s=nodes[l.source], t=nodes[l.target];
-      const dim = selectedNode && s!==selectedNode && t!==selectedNode;
-      ctx.beginPath();
-      ctx.moveTo(s.x,s.y); ctx.lineTo(t.x,t.y);
-      ctx.strokeStyle = dim ? 'rgba(80,120,180,0.1)' : 'rgba(80,140,200,0.4)';
-      ctx.lineWidth = linkWidth(l);
-      ctx.stroke();
-    });
-    // Nodes
-    nodes.forEach(n => {
-      const r = nodeRadius(n);
-      const isDim = selectedNode && n!==selectedNode && !dedupLinks.some(l=>
-        (nodes[l.source]===selectedNode && nodes[l.target]===n)||
-        (nodes[l.target]===selectedNode && nodes[l.source]===n));
-      ctx.beginPath();
-      ctx.arc(n.x,n.y,r,0,Math.PI*2);
-      ctx.fillStyle = isDim ? 'rgba(60,90,130,0.25)' : TYPE_COLORS[n.type];
-      ctx.globalAlpha = isDim ? 0.3 : 0.92;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#0b1324'; ctx.lineWidth=2; ctx.stroke();
-      // Label
-      ctx.fillStyle = isDim ? 'rgba(200,220,255,0.2)' : '#fff';
-      ctx.font = `${Math.max(8, Math.min(11, r*0.65))}px Inter`;
-      ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText(n.label, n.x, n.y);
-    });
-  }
-
-  function loop() {
-    simulate(); draw();
-    animId = requestAnimationFrame(loop);
-  }
-
-  if (networkView && networkView.cancel) networkView.cancel();
-  networkView = { cancel: () => { if(animId) cancelAnimationFrame(animId); } };
-  loop();
-
-  // Interaction
-  let dragging=null, dragOffX=0, dragOffY=0;
-  let panning=false, panX=0, panY=0;
-  function getNode(x,y) {
-    return nodes.find(n=>Math.hypot(n.x-x,n.y-y)<nodeRadius(n)+4)||null;
-  }
-  canvas.addEventListener('mousedown', e=>{
-    const rect=canvas.getBoundingClientRect();
-    const mx=(e.clientX-rect.left)*(W/rect.width), my=(e.clientY-rect.top)*(H/rect.height);
-    const n=getNode(mx,my);
-    if(n){dragging=n; dragOffX=mx-n.x; dragOffY=my-n.y;}
-    else {panning=true; panX=mx; panY=my;}
-  });
-  canvas.addEventListener('mousemove', e=>{
-    const rect=canvas.getBoundingClientRect();
-    const mx=(e.clientX-rect.left)*(W/rect.width), my=(e.clientY-rect.top)*(H/rect.height);
-    if(dragging){dragging.x=mx-dragOffX; dragging.y=my-dragOffY; dragging.vx=0; dragging.vy=0; tick=0;}
-    else canvas.style.cursor=getNode(mx,my)?'grab':'default';
-  });
-  canvas.addEventListener('mouseup', e=>{
-    if(!dragging){
-      const rect=canvas.getBoundingClientRect();
-      const mx=(e.clientX-rect.left)*(W/rect.width), my=(e.clientY-rect.top)*(H/rect.height);
-      const n=getNode(mx,my);
-      selectedNode = (n && n===selectedNode) ? null : n;
-    }
-    dragging=null; panning=false;
-  });
-}
-
-window.setNetworkSize = function(mode) {
-  networkSizeMode = mode;
-  document.querySelectorAll('#network-size-btns .chart-toggle-btn').forEach(b=>b.classList.remove('active'));
-  const btn = document.getElementById(`net-btn-${mode}`); if(btn) btn.classList.add('active');
-  createForceNetwork(getFiltered());
-};
-window.resetNetwork = function() {
-  if(networkView && networkView.cancel) networkView.cancel();
-  networkView = null;
-  const el=document.getElementById('chart-network'); if(el) el.innerHTML='';
-  createForceNetwork(getFiltered());
-};
-
-// ── Chart 6: Parallel Coordinates ──
-let parallelColorMode = 'item'; // 'item' or 'region'
-let parallelBrushes = {}; // axis -> {min, max}
-
-function createParallelCoords(rows) {
-  const el = document.getElementById('chart-parallel'); if (!el) return;
-  if (!rows.length) { el.innerHTML='<p style="color:var(--muted);padding:20px;font-size:12px;">No data.</p>'; return; }
-
-  const btnWrap = document.getElementById('parallel-btns');
-  if (btnWrap) {
-    btnWrap.innerHTML = `
-      <button class="chart-toggle-btn ${parallelColorMode==='item'?'active':''}" onclick="setParallelColor('item')">Color: Item</button>
-      <button class="chart-toggle-btn ${parallelColorMode==='region'?'active':''}" onclick="setParallelColor('region')">Color: Region</button>
-      <button class="chart-toggle-btn" onclick="resetParallel()">✕ Reset</button>
-      <span id="parallel-count" style="color:#9cb0d3;font-size:11px;margin-left:8px;">${rows.length} of ${STATE.rawData.length} orders shown</span>`;
-  }
-
-  el.innerHTML = '';
-  const W = Math.min((el.parentElement.clientWidth||700)-30, 860);
-  const H = 320;
-  const margin = {top:50, right:50, bottom:30, left:60};
-  const iW = W - margin.left - margin.right;
-  const iH = H - margin.top - margin.bottom;
-
-  const axes = [
-    {key:'Units', label:'Units Sold', format: v=>`${v}`},
-    {key:'UnitCost', label:'Unit Cost ($)', format: v=>`$${v.toFixed(2)}`},
-    {key:'Total', label:'Order Total ($)', format: v=>`$${v.toFixed(0)}`}
-  ];
-
-  // Compute extents
-  axes.forEach(ax => {
-    const vals = rows.map(d=>d[ax.key]);
-    ax.min = Math.min(...vals); ax.max = Math.max(...vals);
-    ax.scale = v => iH - ((v - ax.min) / (ax.max - ax.min || 1)) * iH;
-    ax.invert = y => ax.min + (1 - y/iH) * (ax.max - ax.min);
-  });
-
-  const xPos = axes.map((_,i) => (i/(axes.length-1))*iW);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
-  canvas.style.width='100%';
-  el.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
-
-  const RCLR_MAP = {East:'#4ecdc4', Central:'#f6a623', West:'#a78bfa'};
-
-  function drawParallel(rows) {
-    ctx.clearRect(0,0,W,H);
-    ctx.save(); ctx.translate(margin.left, margin.top);
-
-    // Active filter via brushes
-    const activeRows = rows.filter(d => {
-      return axes.every(ax => {
-        const b = parallelBrushes[ax.key];
-        if (!b) return true;
-        return d[ax.key] >= b.min && d[ax.key] <= b.max;
-      });
-    });
-
-    // Draw inactive lines
-    rows.forEach(d => {
-      if (activeRows.includes(d)) return;
-      ctx.beginPath();
-      axes.forEach((ax,i) => {
-        const x=xPos[i], y=ax.scale(d[ax.key]);
-        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
-      });
-      ctx.strokeStyle = 'rgba(100,140,200,0.08)';
-      ctx.lineWidth=1; ctx.stroke();
-    });
-
-    // Draw active lines
-    activeRows.forEach(d => {
-      const color = parallelColorMode === 'item' ? ITEM_MAP[d.Item] : RCLR_MAP[d.Region] || '#8899bb';
-      ctx.beginPath();
-      axes.forEach((ax,i) => {
-        const x=xPos[i], y=ax.scale(d[ax.key]);
-        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
-      });
-      ctx.strokeStyle = color + 'cc';
-      ctx.lineWidth=1.5; ctx.stroke();
-    });
-
-    // Draw axes
-    axes.forEach((ax,i) => {
-      const x = xPos[i];
-      // Axis line
-      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,iH);
-      ctx.strokeStyle='rgba(96,165,250,0.55)'; ctx.lineWidth=2; ctx.stroke();
-
-      // Brush highlight
-      const b = parallelBrushes[ax.key];
-      if (b) {
-        const y1=ax.scale(b.max), y2=ax.scale(b.min);
-        ctx.fillStyle='rgba(96,165,250,0.14)';
-        ctx.fillRect(x-8, y1, 16, y2-y1);
-        ctx.strokeStyle='rgba(96,165,250,0.7)'; ctx.lineWidth=1.5;
-        ctx.strokeRect(x-8, y1, 16, y2-y1);
-      }
-
-      // Ticks
-      const nTicks=5;
-      for(let t=0;t<=nTicks;t++) {
-        const v = ax.min + (t/nTicks)*(ax.max-ax.min);
-        const y = ax.scale(v);
-        ctx.beginPath(); ctx.moveTo(x-5,y); ctx.lineTo(x+5,y);
-        ctx.strokeStyle='rgba(96,165,250,0.4)'; ctx.lineWidth=1; ctx.stroke();
-        ctx.fillStyle='#9cb0d3'; ctx.font='9px Inter'; ctx.textAlign='right';
-        ctx.fillText(ax.format(v), x-8, y+3);
-      }
-
-      // Label
-      ctx.fillStyle='#dce8fc'; ctx.font='bold 11px Inter'; ctx.textAlign='center';
-      ctx.fillText(ax.label, x, -14);
-    });
-
-    // Count label
-    const shown = activeRows.length;
-    const cEl = document.getElementById('parallel-count');
-    if(cEl) cEl.textContent=`${shown} of ${rows.length} orders shown`;
-
-    ctx.restore();
-  }
-
-  drawParallel(rows);
-  window._parallelDraw = () => drawParallel(rows);
-
-  // Brush interaction
-  let brushAxis=null, brushStartY=null;
-  canvas.addEventListener('mousedown', e=>{
-    const rect=canvas.getBoundingClientRect();
-    const mx=(e.clientX-rect.left)*(W/rect.width)-margin.left;
-    const my=(e.clientY-rect.top)*(H/rect.height)-margin.top;
-    // Find nearest axis
-    const idx=axes.reduce((bi,_,i)=>Math.abs(xPos[i]-mx)<Math.abs(xPos[bi]-mx)?i:bi,0);
-    if(Math.abs(xPos[idx]-mx)<20) { brushAxis=idx; brushStartY=my; }
-  });
-  canvas.addEventListener('mousemove', e=>{
-    if(brushAxis===null) return;
-    const rect=canvas.getBoundingClientRect();
-    const my=(e.clientY-rect.top)*(H/rect.height)-margin.top;
-    const ax=axes[brushAxis];
-    const lo=Math.min(brushStartY,my), hi=Math.max(brushStartY,my);
-    parallelBrushes[ax.key]={min:ax.invert(hi), max:ax.invert(lo)};
-    drawParallel(rows);
-  });
-  canvas.addEventListener('mouseup', ()=>{ brushAxis=null; });
-  canvas.addEventListener('dblclick', ()=>{ parallelBrushes={}; drawParallel(rows); });
-}
-
-window.setParallelColor = function(mode) {
-  parallelColorMode = mode;
-  createParallelCoords(getFiltered());
-};
-window.resetParallel = function() {
-  parallelBrushes = {};
-  createParallelCoords(getFiltered());
-};
-
 // ── Chart 7: Animated Rep Bar ──
-let repBarMetric = 'Total';    // 'Total','Units','Count','Avg'
+let repBarMetric = 'Total';    
 let repBarRegion = 'All';
 let repBarAnimating = false;
 
@@ -866,9 +494,7 @@ function createRepBarChart(rows) {
     Region: [...d.Regions][0] || 'Central'
   })).sort((a,b)=>b[repBarMetric]-a[repBarMetric]);
 
-  const RCLR_MAP2 = {East:'#4ecdc4', Central:'#f6a623', West:'#a78bfa'};
   const metricLabel = {'Total':'Total Revenue ($)','Units':'Units Sold','Count':'Order Count','Avg':'Avg Order Value ($)'};
-  const fmt = v => repBarMetric==='Total'||repBarMetric==='Avg' ? '$'+Math.round(v).toLocaleString() : v.toLocaleString();
 
   embed('chart-rep-bar', {
     $schema:SCHEMA, width:'container', height:Math.max(220, repData.length*34+60),
@@ -900,7 +526,7 @@ window.setRepRegion = function(r) {
 };
 
 // ══════════════════════════════════════════════════════════
-// § 6  MULTIVIEW — 7 Charts (3 original + 4 new)
+// § 6  MULTIVIEW — 7 Charts rendered into CSS grid
 // ══════════════════════════════════════════════════════════
 function createMultiview() {
   const raw = STATE.rawData; if (!raw.length) return;
@@ -911,37 +537,42 @@ function createMultiview() {
   // ── MV1: Rep Donut ──
   const MV_donut = {
     title:{text:'Revenue by Rep', color:'#9cb0d3', fontSize:11, anchor:'start'},
-    width:200, height:220,
+    width:240, height:280,
     data:{values: raw},
+    transform:[
+      { aggregate:[{ op:'sum', field:'Total', as:'rev' }], groupby:['Rep'] }
+    ],
     params:[{name:'click_rep', select:{type:'point', fields:['Rep'], on:'click', clear:'dblclick'}}],
-    mark:{type:'arc', innerRadius:52, outerRadius:95, stroke:'#081124', strokeWidth:2, cursor:'pointer'},
+    mark:{type:'arc', innerRadius:60, outerRadius:110, stroke:'#081124', strokeWidth:2, cursor:'pointer'},
     encoding:{
-      theta:{field:'Total', type:'quantitative', aggregate:'sum'},
+      theta:{field:'rev', type:'quantitative'},
       color:{field:'Rep', type:'nominal', scale:{scheme:'tableau10'},
-             legend:{...LEG, title:'Rep', labelFontSize:9, symbolSize:55, orient:'right'}},
+             legend:{...LEG, title:'Rep', labelFontSize:10, symbolSize:80, orient:'bottom', columns:3}},
       opacity:{condition:{param:'click_rep', empty:true, value:1}, value:0.15},
-      tooltip:[{field:'Rep',type:'nominal',title:'Rep'},
-               {field:'Total',type:'quantitative',aggregate:'sum',title:'Revenue ($)',format:',.2f'}]
+      tooltip:[
+        {field:'Rep', type:'nominal', title:'Representative'},
+        {field:'rev', type:'quantitative', title:'Revenue ($)', format:'$,.2f'}
+      ]
     }
   };
 
-  // ── MV2: Streamgraph (filtered by donut click) ──
+  // ── MV2: Streamgraph ──
+  const mappedRaw = raw.map(r => ({...r, Month: r.OrderDate.slice(0,7)}));
+  const m = [...new Set(mappedRaw.map(r => r.Month))].sort();
+
   const MV_stream = {
     title:{text:'Revenue Streams Over Time', color:'#9cb0d3', fontSize:11, anchor:'start'},
-    width:480, height:220,
-    data:{values: raw},
-    transform:[{filter:{param:'click_rep', empty:true}}],
-    mark:{type:'area', interpolate:'monotone'},
-    encoding:{
-      x:{field:'OrderDate', type:'temporal', timeUnit:'yearmonth', title:null,
-         axis:{labelAngle:-35, labelFontSize:8, format:'%b %y'}},
-      y:{field:'Total', type:'quantitative', aggregate:'sum', stack:'center',
-         axis:{title:'Revenue ($)', format:'$.0f', labelFontSize:8}},
-      color: iL,
-      detail:{field:'Item', type:'nominal'},
-      tooltip:[{field:'Item',type:'nominal',title:'Product'},
-               {field:'OrderDate',type:'temporal',timeUnit:'yearmonth',title:'Month',format:'%b %Y'},
-               {field:'Total',type:'quantitative',aggregate:'sum',title:'Revenue ($)',format:',.2f'}]
+    width: 'container', height: 240,
+    data: { values: mappedRaw },
+    transform: [{ aggregate: [{ op: "sum", field: "Total", as: "rev" }], groupby: ["Month", "Item"] }],
+    params: [{ name: "hov_s_mv", select: { type: "point", fields: ["Item"], on: "mouseover", clear: "mouseout" } }],
+    mark: { type: "area", interpolate: "monotone", fillOpacity: 0.88 },
+    encoding: {
+      x: { field: "Month", type: "ordinal", sort: m, axis: { title: null, labelAngle: -42, labelFontSize: 9 } },
+      y: { field: "rev", type: "quantitative", stack: "center", axis: { title: "Revenue ($)" } },
+      color: { field: "Item", type: "nominal", scale: { domain: ITEMS, range: ITEM_COLORS }, legend: { ...LEG, title: "Product (hover)", orient: "right" } },
+      opacity: { condition: { param: "hov_s_mv", value: 1 }, value: 0.1 },
+      tooltip: [{ field: "Item", title: "Product" }, { field: "Month", title: "Month" }, { field: "rev", format: "$,.2f", title: "Revenue" }]
     }
   };
 
@@ -950,18 +581,18 @@ function createMultiview() {
     title:{text:'Units Distribution per Product', color:'#9cb0d3', fontSize:11, anchor:'start'},
     data:{values: raw},
     facet:{field:'Item', type:'nominal', columns:5,
-           header:{labelColor:'#dbe8ff', labelFont:'Inter', labelFontSize:10, titleColor:'transparent'}},
+           header:{labelColor:'#dbe8ff', labelFont:'Inter', labelFontSize:11, titleColor:'transparent'}},
     spec:{
-      width:135, height:100,
+      width:150, height:115,
       layer:[
         {mark:{type:'bar', color:'#22d3ee', opacity:0.75, cornerRadiusEnd:2},
          encoding:{
-           x:{field:'Units', type:'quantitative', bin:{maxbins:7}, title:'Units', axis:{labelFontSize:7}},
-           y:{aggregate:'count', type:'quantitative', title:'n', axis:{labelFontSize:7}}
+           x:{field:'Units', type:'quantitative', bin:{maxbins:7}, title:'Units', axis:{labelFontSize:8}},
+           y:{aggregate:'count', type:'quantitative', title:'Count', axis:{labelFontSize:8}}
          }},
-        {mark:{type:'rule', color:'#fb7185', strokeWidth:2, strokeDash:[5,3]},
+        {mark:{type:'rule', color:'#fb7185', strokeWidth:2.5, strokeDash:[5,3]},
          encoding:{x:{field:'Units', aggregate:'mean', type:'quantitative'}}},
-        {mark:{type:'text', dy:-7, fontSize:7, color:'#fb7185', fontWeight:700},
+        {mark:{type:'text', dy:-8, fontSize:9, color:'#fb7185', fontWeight:700},
          encoding:{x:{field:'Units', aggregate:'mean', type:'quantitative'}, y:{value:0},
                    text:{field:'Units', aggregate:'mean', type:'quantitative', format:'.0f'}}}
       ]
@@ -972,7 +603,7 @@ function createMultiview() {
   // ── MV4: Bubble Map ──
   const MV_bubble = {
     title:{text:'① Bubble Map — Unit Cost × Total', color:'#9cb0d3', fontSize:11, anchor:'start'},
-    width:330, height:280,
+    width:'container', height:280,
     data:{values: raw},
     params:[{name:'bubble_item', select:{type:'point', fields:['Item'], on:'click', clear:'dblclick'}}],
     mark:{type:'point', filled:true, opacity:0.82, cursor:'pointer'},
@@ -995,17 +626,17 @@ function createMultiview() {
   // ── MV5: Rep Performance Bar ──
   const MV_repbar = {
     title:{text:'④ Rep Performance Ranking', color:'#9cb0d3', fontSize:11, anchor:'start'},
-    width:330, height:280,
+    width:'container', height:280,
     data:{values: raw},
     params:[{name:'mv_rep2', select:{type:'point', fields:['Rep'], on:'click', clear:'dblclick'}}],
     mark:{type:'bar', cursor:'pointer', cornerRadiusEnd:3},
     encoding:{
-      y:{field:'Rep', type:'nominal', sort:'-x', title:null, axis:{labelFontSize:10}},
+      y:{field:'Rep', type:'nominal', sort:'-x', title:null, axis:{labelFontSize:11, labelColor:'#dce8fc'}},
       x:{field:'Total', type:'quantitative', aggregate:'sum', title:'Total Revenue ($)',
-         axis:{format:'$,.0f', labelFontSize:8}},
+         axis:{format:'$,.0f', labelFontSize:9}},
       color:{field:'Region', type:'nominal',
              scale:{domain:['East','Central','West'], range:['#4ecdc4','#f6a623','#a78bfa']},
-             legend:{...LEG, title:'Region', orient:'right', symbolSize:65, labelFontSize:9}},
+             legend:{...LEG, title:'Region', orient:'right', symbolSize:65, labelFontSize:10}},
       opacity:{condition:{param:'mv_rep2', empty:true, value:1}, value:0.22},
       tooltip:[{field:'Rep',type:'nominal',title:'Rep'},
                {field:'Total',type:'quantitative',aggregate:'sum',title:'Revenue ($)',format:'$,.2f'},
@@ -1019,7 +650,7 @@ function createMultiview() {
     data:{values: raw},
     vconcat:[
       {
-        width:700, height:200,
+        width:'container', height:200,
         layer:[
           {
             params:[{name:'mv_brush', select:{type:'interval', encodings:['x']}}],
@@ -1050,7 +681,7 @@ function createMultiview() {
         ]
       },
       {
-        width:700, height:140,
+        width:'container', height:140,
         mark:{type:'bar', cornerRadiusEnd:3},
         transform:[{filter:{param:'mv_brush', empty:true}}],
         encoding:{
@@ -1073,7 +704,7 @@ function createMultiview() {
     data:{values: raw},
     vconcat:[
       {
-        width:700, height:110,
+        width:'container', height:110,
         params:[{name:'mv_cell', select:{type:'point', fields:['Item'], on:'click', clear:'dblclick'}}],
         mark:{type:'rect', cursor:'pointer', stroke:'#0b1324', strokeWidth:1.5},
         encoding:{
@@ -1091,16 +722,16 @@ function createMultiview() {
         }
       },
       {
-        width:700, height:180,
+        width:'container', height:200,
         transform:[{filter:{param:'mv_cell', empty:true}}],
         mark:{type:'line', point:{filled:true, size:40}, interpolate:'monotone', strokeWidth:1.8},
         encoding:{
           x:{field:'OrderDate', type:'temporal', timeUnit:'yearmonth', title:null,
-             axis:{labelAngle:-35, labelFontSize:8, format:'%b %Y'}},
+             axis:{labelAngle:-35, labelFontSize:9, format:'%b %Y'}},
           y:{field:'Total', type:'quantitative', aggregate:'sum', title:'Revenue ($)',
-             axis:{format:'$,.0f', labelFontSize:8}},
+             axis:{format:'$,.0f', labelFontSize:9}},
           color:{field:'Item', type:'nominal', scale:iScale,
-                 legend:{...LEG, title:'Item', orient:'right', symbolSize:65, labelFontSize:9}},
+                 legend:{...LEG, title:'Item', orient:'right', symbolSize:65, labelFontSize:10}},
           detail:{field:'Item', type:'nominal'},
           tooltip:[{field:'Item',type:'nominal',title:'Product'},
                    {field:'OrderDate',type:'temporal',timeUnit:'yearmonth',title:'Month',format:'%b %Y'},
@@ -1108,36 +739,19 @@ function createMultiview() {
         }
       }
     ],
-    spacing:10
+    spacing:12
   };
 
-  // ── Final layout: nested hconcat inside vconcat ──
-  const mvSpec = {
-    $schema: SCHEMA,
-    background: 'transparent',
-    config: VG_CFG,
-    resolve:{scale:{color:'independent', size:'independent'}},
-    spacing: 22,
-    vconcat:[
-      // Row 1: Donut + Streamgraph
-      { hconcat:[MV_donut, MV_stream], spacing:18, resolve:{scale:{color:'independent'}} },
-      // Row 2: Trellis Histogram (full width)
-      MV_hist,
-      // Row 3: Bubble Map + Rep Bar
-      { hconcat:[MV_bubble, MV_repbar], spacing:18, resolve:{scale:{color:'independent'}} },
-      // Row 4: Order Timeline with brush
-      MV_timeline,
-      // Row 5: Heatmap + linked trend
-      MV_heatmap
-    ]
-  };
+  const mvOpt = {...EMBED_OPT};
+  const mvSpec = (spec) => ({$schema:SCHEMA, background:'transparent', config:VG_CFG, ...spec});
 
-  embed('chart-multiview', mvSpec)
-    .then(res => {
-      if (!res) { console.error('[multiview] embed failed'); return; }
-      console.log('[multiview] rendered OK');
-    })
-    .catch(e => console.error('[multiview] error:', e));
+  vegaEmbed('#mv-donut', mvSpec(MV_donut), mvOpt).catch(e=>console.error('[mv-donut]',e));
+  vegaEmbed('#mv-stream', mvSpec(MV_stream), mvOpt).catch(e=>console.error('[mv-stream]',e));
+  vegaEmbed('#mv-hist', mvSpec({...MV_hist, resolve:{scale:{x:'independent',y:'independent'}}}), mvOpt).catch(e=>console.error('[mv-hist]',e));
+  vegaEmbed('#mv-bubble', mvSpec(MV_bubble), mvOpt).catch(e=>console.error('[mv-bubble]',e));
+  vegaEmbed('#mv-repbar', mvSpec(MV_repbar), mvOpt).catch(e=>console.error('[mv-repbar]',e));
+  vegaEmbed('#mv-timeline', mvSpec({ ...MV_timeline, width: 'container' }), mvOpt).catch(e=>console.error('[mv-timeline]',e));
+  vegaEmbed('#mv-heatmap', mvSpec(MV_heatmap), mvOpt).catch(e=>console.error('[mv-heatmap]',e));
 }
 
 // ══════════════════════════════════════════════════════════
